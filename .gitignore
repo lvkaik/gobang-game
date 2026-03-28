@@ -1,0 +1,29 @@
+# 依赖目录
+node_modules/
+
+# 编译输出文件（保留源码）
+*.js
+!*.js.map
+
+# 日志文件
+*.log
+npm-debug.log*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE 配置
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# 构建产物（可选）
+# dist/
+# build/
