@@ -31,6 +31,8 @@ class GobangGame {
     private ctx: CanvasRenderingContext2D;
     // 私有属性：状态显示元素
     private statusElement: HTMLParagraphElement;
+    // 私有属性：悔棋历史记录（每步棋的位置和颜色）
+    private moveHistory: { row: number; col: number; color: PieceColor }[];
 
     /**
      * 构造函数：初始化游戏
@@ -47,6 +49,7 @@ class GobangGame {
         this.board = this.createEmptyBoard();
         this.currentPiece = PieceColor.Black;
         this.gameOver = false;
+        this.moveHistory = [];
         // 初始化游戏
         this.init();
     }
@@ -157,6 +160,8 @@ class GobangGame {
     private placePiece(row: number, col: number): void {
         // 更新棋盘状态
         this.board[row][col] = this.currentPiece;
+        // 记录到历史记录
+        this.moveHistory.push({ row, col, color: this.currentPiece });
         // 绘制棋子
         this.drawPiece(row, col, this.currentPiece);
 
@@ -164,6 +169,13 @@ class GobangGame {
         if (this.checkWin(row, col)) {
             this.gameOver = true;
             this.statusElement.textContent = `${this.currentPiece === PieceColor.Black ? '黑棋' : '白棋'}获胜！`;
+            return;
+        }
+
+        // 检查是否和棋（棋盘下满）
+        if (this.isBoardFull()) {
+            this.gameOver = true;
+            this.statusElement.textContent = '和棋！';
             return;
         }
 
@@ -313,12 +325,21 @@ class GobangGame {
 
     /**
      * 评估某个方向上的位置价值
+     * 评估在 (row, col) 位置放置 color 棋子后的连子情况
      */
     private evaluateDirection(row: number, col: number, dx: number, dy: number, color: PieceColor): number {
-        let count = 0;      // 连续棋子数
+        let count = 1;      // 连续棋子数（包含放置的棋子本身）
         let openEnds = 0;   // 开放端数量
 
-        // 正向统计
+        // 检查反向（dx, dy 的负方向）是否有开放端
+        // 如果起始位置相邻格是空的，说明这个方向是开放端
+        let prevR = row - dx;
+        let prevC = col - dy;
+        if (prevR >= 0 && prevR < BOARD_SIZE && prevC >= 0 && prevC < BOARD_SIZE && this.board[prevR][prevC] === null) {
+            openEnds++;
+        }
+
+        // 正向统计连续同色棋子（从相邻格开始）
         let r = row + dx;
         let c = col + dy;
         while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && this.board[r][c] === color) {
@@ -326,11 +347,12 @@ class GobangGame {
             r += dx;
             c += dy;
         }
+        // 检查正向末尾是否为空（开放端）
         if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && this.board[r][c] === null) {
             openEnds++;
         }
 
-        // 反向统计
+        // 反向统计连续同色棋子（从相邻格开始）
         r = row - dx;
         c = col - dy;
         while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && this.board[r][c] === color) {
@@ -338,16 +360,15 @@ class GobangGame {
             r -= dx;
             c -= dy;
         }
-        if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && this.board[r][c] === null) {
-            openEnds++;
-        }
+        // 注意：反向的 openEnds 已经在开始时检查了
 
         // 根据连子数和开放端评分
-        if (count >= 4 && openEnds >= 1) return 10000;  // 活四/冲四
+        if (count >= 5) return 100000;  // 五子连珠（最高优先级）
+        if (count === 4 && openEnds >= 1) return 10000;  // 活四/冲四
         if (count === 3 && openEnds === 2) return 1000;  // 活三
         if (count === 3 && openEnds === 1) return 100;   // 眠三
         if (count === 2 && openEnds === 2) return 50;    // 活二
-        if (count === 2 && openEnds === 1) return 10;    // 眠二
+        if (count === 2 && openEnds === 1) return 10;   // 眠二
         if (count === 1 && openEnds === 2) return 5;      // 活一
 
         return count;
@@ -365,7 +386,7 @@ class GobangGame {
         const centerY = CELL_SIZE / 2 + row * CELL_SIZE;
 
         // 绘制棋子阴影
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
         ctx.beginPath();
         ctx.arc(centerX + 2, centerY + 2, PIECE_RADIUS, 0, Math.PI * 2);
         ctx.fill();
@@ -376,14 +397,26 @@ class GobangGame {
         ctx.arc(centerX, centerY, PIECE_RADIUS, 0, Math.PI * 2);
         ctx.fill();
 
-        // 绘制棋子高光
+        // 绘制棋子高光效果 - 使用渐变增加层次感
         if (color === PieceColor.Black) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            // 黑棋：使用较暗的高光，增加对比度
+            ctx.fillStyle = 'rgba(80, 80, 80, 0.4)';
         } else {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            // 白棋：使用较浅的阴影，避免对比度过强
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
         }
         ctx.beginPath();
         ctx.arc(centerX - 5, centerY - 5, PIECE_RADIUS / 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 添加额外的高光点使棋子更有立体感
+        if (color === PieceColor.Black) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+        } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        }
+        ctx.beginPath();
+        ctx.arc(centerX - 6, centerY - 6, PIECE_RADIUS / 5, 0, Math.PI * 2);
         ctx.fill();
     }
 
@@ -395,24 +428,7 @@ class GobangGame {
      * @returns 是否获胜
      */
     private checkWin(row: number, col: number): boolean {
-        const directions = [
-            [0, 1],   // 水平方向
-            [1, 0],   // 垂直方向
-            [1, 1],   // 主对角线方向
-            [1, -1]   // 副对角线方向
-        ];
-
-        // 遍历四个方向检查
-        for (const [dx, dy] of directions) {
-            let count = 1;
-            // 正向统计
-            count += this.countPieces(row, col, dx, dy, this.currentPiece);
-            // 反向统计
-            count += this.countPieces(row, col, -dx, -dy, this.currentPiece);
-            // 达到五子获胜
-            if (count >= 5) return true;
-        }
-        return false;
+        return this.checkWinAt(row, col, this.currentPiece);
     }
 
     /**
@@ -425,21 +441,7 @@ class GobangGame {
      * @returns 连续棋子数量
      */
     private countPieces(startRow: number, startCol: number, dx: number, dy: number, color: PieceColor): number {
-        let count = 0;
-        let row = startRow + dx;
-        let col = startCol + dy;
-
-        // 沿方向统计相同颜色棋子
-        while (
-            row >= 0 && row < BOARD_SIZE &&
-            col >= 0 && col < BOARD_SIZE &&
-            this.board[row][col] === color
-        ) {
-            count++;
-            row += dx;
-            col += dy;
-        }
-        return count;
+        return this.countPiecesAt(startRow, startCol, dx, dy, color);
     }
 
     /**
@@ -450,8 +452,66 @@ class GobangGame {
         this.board = this.createEmptyBoard();
         this.currentPiece = PieceColor.Black;
         this.gameOver = false;
+        this.moveHistory = [];
         this.statusElement.textContent = '黑棋先行';
         this.drawBoard();
+    }
+
+    /**
+     * 检查棋盘是否已下满
+     * @returns 棋盘是否已满
+     */
+    private isBoardFull(): boolean {
+        for (let row = 0; row < BOARD_SIZE; row++) {
+            for (let col = 0; col < BOARD_SIZE; col++) {
+                if (this.board[row][col] === null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 悔棋功能
+     * 撤销最近的一步棋（如果是 AI 回合，则撤销 AI 和玩家的两步棋）
+     * @returns 是否成功悔棋
+     */
+    public undo(): boolean {
+        // 游戏未开始或已结束，无法悔棋
+        if (this.gameOver || this.moveHistory.length === 0) {
+            return false;
+        }
+
+        // 如果当前是 AI 回合（白棋），先撤销 AI 的棋
+        if (this.currentPiece === PieceColor.White) {
+            if (this.moveHistory.length < 2) {
+                return false;
+            }
+            // 撤销 AI 的棋
+            const aiMove = this.moveHistory.pop()!;
+            this.board[aiMove.row][aiMove.col] = null;
+            // 撤销玩家的棋
+            const playerMove = this.moveHistory.pop()!;
+            this.board[playerMove.row][playerMove.col] = null;
+            this.currentPiece = PieceColor.Black;
+        } else {
+            // 当前是玩家回合（黑棋），只撤销玩家的棋
+            const playerMove = this.moveHistory.pop()!;
+            this.board[playerMove.row][playerMove.col] = null;
+        }
+
+        // 重新绘制棋盘
+        this.drawBoard();
+        // 绘制剩余的棋子
+        for (const move of this.moveHistory) {
+            this.drawPiece(move.row, move.col, move.color);
+        }
+
+        // 更新状态
+        this.gameOver = false;
+        this.statusElement.textContent = `${this.currentPiece === PieceColor.Black ? '黑棋' : '白棋'}回合`;
+        return true;
     }
 }
 
